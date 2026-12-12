@@ -1,0 +1,7 @@
+actual \ predicted,hardik_pandya,jasprit_bumrah,ms_dhoni,rohit_sharma,virat_kohli,Unknown,NoFace
+Unknown,0,0,0,0,0,1,0
+hardik_pandya,1,0,0,0,0,0,0
+jasprit_bumrah,0,1,0,0,0,0,0
+ms_dhoni,0,0,1,0,0,0,0
+rohit_sharma,0,0,0,1,0,0,0
+virat_kohli,0,0,0,0,1,0,0

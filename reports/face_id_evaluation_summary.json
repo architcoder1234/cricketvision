@@ -1,0 +1,14 @@
+{
+  "test_images": 6,
+  "known_identity_test_images": 5,
+  "unknown_identity_test_images": 1,
+  "recognized_images": 5,
+  "correct_images": 6,
+  "unknown_or_rejected": 1,
+  "unknown_rejection_rate": 1.0,
+  "no_face_detected": 0,
+  "accuracy": 1.0,
+  "coverage": 0.8333333333333334,
+  "threshold": 0.363,
+  "limitations": "One held-out image per known player and a single unknown-person image; not a reliable accuracy estimate."
+}

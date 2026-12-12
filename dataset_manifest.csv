@@ -1,0 +1,12 @@
+image_path,player,source_url,creator,license,download_date,split
+dataset/virat_kohli/virat_portrait.jpg,virat_kohli,https://commons.wikimedia.org/wiki/File:Virat_Kohli_portrait.jpg,Anand Anil,CC BY-SA 4.0,2026-11-25,train
+dataset/jasprit_bumrah/bumrah_pandya_site.jpg,jasprit_bumrah,https://pandyahomelab.com/cricket/players/jj-bumrah-462411b3/,"Prime Minister's Office, Government of India",GODL-India (as stated on player page),2026-11-25,train
+dataset/virat_kohli/virat_batting.jpg,virat_kohli,https://commons.wikimedia.org/wiki/File:Virat_Kohli_Batting_(cropped).jpg,lensbug.chandru,CC BY 2.0,2026-11-25,test
+dataset/rohit_sharma/rohit_2015.jpg,rohit_sharma,https://commons.wikimedia.org/wiki/File:Rohit_Sharma_2015_(cropped).jpg,Bollywood Hungama,CC BY 3.0,2026-11-25,train
+dataset/rohit_sharma/rohit_2016.jpg,rohit_sharma,https://commons.wikimedia.org/wiki/File:Rohit_Sharma_November_2016_(cropped).jpg,Bollywood Hungama,CC BY 3.0,2026-11-25,test
+dataset/ms_dhoni/dhoni_match.jpg,ms_dhoni,https://commons.wikimedia.org/wiki/File:MS_Dhoni_(late_2010s).jpg,B A Raju / Times Of India,CC BY 3.0,2026-11-25,train
+dataset/ms_dhoni/dhoni_2009.jpg,ms_dhoni,https://commons.wikimedia.org/wiki/File:Mahendra_Singh_Dhoni.jpg,Sarkar Jaydeep,CC BY 4.0,2026-11-25,test
+dataset/jasprit_bumrah/bumrah_1.jpg,jasprit_bumrah,https://commons.wikimedia.org/wiki/File:Jasprit_Bumrah_(1).jpg,CRICKETNEXT,CC BY 3.0,2026-11-25,train
+dataset/jasprit_bumrah/bumrah_2.jpg,jasprit_bumrah,https://commons.wikimedia.org/wiki/File:Jasprit_Bumrah_(2).jpg,CRICKETNEXT,CC BY 3.0,2026-11-25,test
+dataset/hardik_pandya/hardik_2020.jpg,hardik_pandya,https://commons.wikimedia.org/wiki/File:Hardik_Pandya_2020.jpg,Bollywood Hungama,CC BY 3.0,2026-11-25,train
+dataset/hardik_pandya/hardik_2015.jpg,hardik_pandya,https://commons.wikimedia.org/wiki/File:Hardik_Pandya_(cropped).jpg,Bollywood Hungama,CC BY 3.0,2026-11-25,test

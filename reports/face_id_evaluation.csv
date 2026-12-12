@@ -1,0 +1,7 @@
+image_path,expected,predicted,similarity,correct,train_images_for_player
+dataset/virat_kohli/virat_batting.jpg,virat_kohli,virat_kohli,0.391347,True,1
+dataset/rohit_sharma/rohit_2016.jpg,rohit_sharma,rohit_sharma,0.877512,True,1
+dataset/ms_dhoni/dhoni_2009.jpg,ms_dhoni,ms_dhoni,0.624419,True,1
+dataset/jasprit_bumrah/bumrah_2.jpg,jasprit_bumrah,jasprit_bumrah,0.875171,True,2
+dataset/hardik_pandya/hardik_2015.jpg,hardik_pandya,hardik_pandya,0.428694,True,1
+evaluation_samples/unknown_person.jpg,Unknown,Unknown,0.216305,True,0
