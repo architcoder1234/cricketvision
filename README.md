@@ -21,18 +21,56 @@ I built this to identify five Indian cricket players (Virat Kohli, Rohit Sharma,
 
 ## How to run
 
-```powershell
-cd cricket_face_id
-.\.venv\Scripts\Activate.ps1
-python -m streamlit run app.py --server.port 8503
+### Local setup
+
+The dataset and ONNX model binaries are excluded from Git. From the repository root:
+
+```bash
+python -m venv .venv
+# Linux/macOS:
+source .venv/bin/activate
+# Windows PowerShell:
+# .\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+python download_models.py
+python download_commons_dataset.py
+streamlit run app.py
 ```
+
+`download_commons_dataset.py` fetches the licensed starter images and writes their provenance
+to `dataset_manifest.csv`. If you provide your own images instead, put them under
+`dataset/<player_id>/`, add one manifest row per image, and keep both `train` and `test`
+splits for each player. The checked-in manifest also references
+`dataset/jasprit_bumrah/bumrah_pandya_site.jpg`, which is not part of the starter downloader;
+provide that image yourself or remove its manifest row if you are not using it. Run
+`python validate_dataset.py` before starting the app.
+
+### Render deployment
+
+The root `render.yaml` configures a Python 3.11.11 web service, installs `requirements.txt`,
+downloads and verifies both ONNX models during the build, and starts Streamlit on Render's
+`$PORT`. The dataset is not downloaded during deployment; without it, the app starts but
+cannot identify players. To enable recognition on Render, include the licensed dataset and
+matching manifest in the deployed source. Render's local filesystem is ephemeral on the free
+plan, so failure-analysis entries in SQLite are not durable across instance replacement.
+
+The OpenCV webcam uses a camera attached to the server and is not available on Render.
+Use **Camera Snapshot** in a browser or upload an image instead.
 
 Run validation, evaluation, and tests:
 
+```bash
+python validate_dataset.py
+python evaluate_model.py --output reports/face_id_evaluation.csv
+python -m unittest discover -s . -p "test_*.py" -v
+```
+
+<!-- Legacy Windows-only commands retained below for existing project environments. -->
+
 ```powershell
-.\.venv\Scripts\python.exe validate_dataset.py
-.\.venv\Scripts\python.exe evaluate_model.py --output reports/face_id_evaluation.csv
-.\.venv\Scripts\python.exe -m unittest discover -s . -p "test_*.py" -v
+cd cricketvision
+.\.venv\Scripts\Activate.ps1
+python -m streamlit run app.py --server.port 8503
 ```
 
 ## Author

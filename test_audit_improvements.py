@@ -14,9 +14,33 @@ import face_engine
 import validate_dataset
 
 
+ROOT = Path(__file__).resolve().parent
+
+
+def _has_manifest_images() -> bool:
+    manifest_path = ROOT / "dataset_manifest.csv"
+    if not manifest_path.is_file():
+        return False
+    with manifest_path.open("r", encoding="utf-8-sig", newline="") as file:
+        rows = list(csv.DictReader(file))
+    return bool(rows) and all(
+        (ROOT / row["image_path"]).is_file()
+        for row in rows
+        if row.get("image_path")
+    )
+
+
 class CricketAuditTests(unittest.TestCase):
     def test_top_matches_and_borderline_flag(self):
-        known = face_engine.load_embeddings(Path("embeddings_train_only.npz"))
+        if not face_engine.models_available() or not (ROOT / "dataset/virat_kohli/virat_batting.jpg").is_file():
+            self.skipTest("requires ONNX models and the excluded sample dataset")
+        embeddings_path = ROOT / "embeddings_train_only.npz"
+        if embeddings_path.is_file():
+            known = face_engine.load_embeddings(embeddings_path)
+        else:
+            known = face_engine.build_embeddings_from_dataset(ROOT / "dataset")
+        if not known:
+            self.skipTest("requires valid training face embeddings")
         img = cv2.imread("dataset/virat_kohli/virat_batting.jpg", cv2.IMREAD_COLOR)
         rgb = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
         matches = face_engine.identify_faces(rgb, known)
@@ -68,6 +92,8 @@ class CricketAuditTests(unittest.TestCase):
             self.assertTrue(any("Near-duplicate" in p for p in problems))
 
     def test_build_embeddings_excludes_test_split(self):
+        if not (ROOT / "dataset/virat_kohli/virat_batting.jpg").is_file():
+            self.skipTest("requires the excluded sample dataset")
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             ds = root / "dataset"
@@ -84,6 +110,8 @@ class CricketAuditTests(unittest.TestCase):
             self.assertEqual(embeddings, {})
 
     def test_evaluation_reports_precision_recall_and_unknown_rate(self):
+        if not face_engine.models_available() or not _has_manifest_images():
+            self.skipTest("requires ONNX models and all images listed in dataset_manifest.csv")
         results, summary = evaluate_model.run_evaluation()
         self.assertIn("unknown_rejection_rate", summary)
         per_player = evaluate_model.make_per_player_summary(results)

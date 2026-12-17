@@ -18,6 +18,8 @@ import streamlit.components.v1 as components
 from PIL import Image, ImageDraw, ImageOps
 
 import condition_testing
+import dataset_gallery
+import embedding_projection
 import face_engine
 import failure_logger
 import validate_dataset
@@ -128,13 +130,51 @@ def _build_3d_embedding_figure(
     query_faces: list[tuple[str, np.ndarray]] | None = None,
     animate_drop: bool = False,
 ) -> go.Figure:
-    names = sorted(known_faces.keys())
-    matrix = np.stack([known_faces[n] for n in names]).astype(np.float32)
-    mean = matrix.mean(axis=0, keepdims=True)
-    centered = matrix - mean
-    _, _, vt = np.linalg.svd(centered, full_matrices=False)
-    basis = vt[:3].T
-    known_coords = centered @ basis
+    try:
+        names, known_coords, q_coords, pca_rank = embedding_projection.project_embeddings_3d(
+            known_faces, query_faces
+        )
+    except (ValueError, np.linalg.LinAlgError) as error:
+        fig = go.Figure()
+        fig.add_annotation(
+            text=f"Could not build the embedding projection: {error}",
+            x=0.5,
+            y=0.5,
+            xref="paper",
+            yref="paper",
+            showarrow=False,
+            font=dict(color="#FBBF24", size=13),
+        )
+        fig.update_layout(
+            height=400,
+            margin=dict(l=0, r=0, t=28, b=0),
+            paper_bgcolor="rgba(0,0,0,0)",
+            plot_bgcolor="rgba(15, 23, 42, 0.55)",
+            xaxis=dict(visible=False),
+            yaxis=dict(visible=False),
+        )
+        return fig
+    if not names:
+        fig = go.Figure()
+        fig.add_annotation(
+            text=embedding_projection.projection_notice(0, 0) or "",
+            x=0.5,
+            y=0.5,
+            xref="paper",
+            yref="paper",
+            showarrow=False,
+            font=dict(color="#CBD5E1", size=13),
+        )
+        fig.update_layout(
+            height=400,
+            margin=dict(l=0, r=0, t=28, b=0),
+            paper_bgcolor="rgba(0,0,0,0)",
+            plot_bgcolor="rgba(15, 23, 42, 0.55)",
+            font=dict(color="#CBD5E1"),
+            xaxis=dict(visible=False),
+            yaxis=dict(visible=False),
+        )
+        return fig
 
     known_trace = go.Scatter3d(
         x=known_coords[:, 0], y=known_coords[:, 1], z=known_coords[:, 2],
@@ -143,11 +183,9 @@ def _build_3d_embedding_figure(
         marker=dict(size=8, color="#22C55E"), textfont=dict(color="#E2E8F0", size=11),
     )
 
-    if not query_faces:
+    if not query_faces or pca_rank == 0:
         fig = go.Figure(data=[known_trace])
     else:
-        q_mat = np.stack([v.astype(np.float32) for _, v in query_faces]) - mean
-        q_coords = q_mat @ basis
         q_labels = [lbl for lbl, _ in query_faces]
         start_z = float(max(known_coords[:, 2].max(), q_coords[:, 2].max()) + 0.6)
 
@@ -208,6 +246,17 @@ def _build_3d_embedding_figure(
         font=dict(color="#CBD5E1"),
         scene=dict(bgcolor="rgba(15, 23, 42, 0.55)"),
     )
+    message = embedding_projection.projection_notice(len(names), pca_rank)
+    if message:
+        fig.add_annotation(
+            text=message,
+            x=0.5,
+            y=1.08,
+            xref="paper",
+            yref="paper",
+            showarrow=False,
+            font=dict(color="#FBBF24", size=12),
+        )
     return fig
 
 
@@ -360,26 +409,10 @@ def dataset_fingerprint() -> str:
 
 
 @st.cache_data(show_spinner="Loading player gallery...")
-def get_gallery(_dataset_key: str) -> dict[str, tuple[bytes, int, str]]:
-    gallery = {}
-    manifest_path = ROOT / "dataset_manifest.csv"
-    if not manifest_path.is_file():
-        return gallery
-    with manifest_path.open("r", encoding="utf-8-sig", newline="") as file:
-        train_rows = [row for row in csv.DictReader(file) if (row.get("split") or "").strip().lower() == "train"]
-    for player, info in PLAYER_INFO.items():
-        paths = [
-            ROOT / row["image_path"]
-            for row in train_rows
-            if row.get("player") == player and (ROOT / row["image_path"]).is_file()
-        ]
-        if paths:
-            with Image.open(sorted(paths)[0]) as img:
-                padded = ImageOps.pad(img.convert("RGB"), (256, 256), color=(17, 24, 39), centering=(0.5, 0.35))
-                buf = BytesIO()
-                padded.save(buf, format="JPEG", quality=88)
-                gallery[player] = (buf.getvalue(), len(paths), info["name"])
-    return gallery
+def get_gallery(
+    _dataset_key: str,
+) -> tuple[dict[str, tuple[bytes, int, str]], list[str]]:
+    return dataset_gallery.load_player_gallery(ROOT, PLAYER_INFO)
 
 
 @st.cache_data(show_spinner="Loading face embeddings...")
@@ -401,15 +434,28 @@ if not get_models_ready():
 
 fp = dataset_fingerprint()
 known_faces = load_known_faces(fp)
-gallery = get_gallery(fp)
+gallery, invalid_gallery_images = get_gallery(fp)
 
 manifest_path = ROOT / "dataset_manifest.csv"
 dataset_rows = []
+dataset_manifest_error = None
 if manifest_path.is_file():
-    with manifest_path.open("r", encoding="utf-8-sig", newline="") as file:
-        dataset_rows = list(csv.DictReader(file))
-train_rows = [r for r in dataset_rows if r.get("split", "").strip().lower() == "train" and (ROOT / r.get("image_path", "")).is_file()]
-test_rows = [r for r in dataset_rows if r.get("split", "").strip().lower() == "test" and (ROOT / r.get("image_path", "")).is_file()]
+    try:
+        with manifest_path.open("r", encoding="utf-8-sig", newline="") as file:
+            dataset_rows = list(csv.DictReader(file))
+    except (OSError, UnicodeError, csv.Error) as error:
+        dataset_rows = []
+        dataset_manifest_error = str(error)
+train_rows = [
+    r for r in dataset_rows
+    if r.get("split", "").strip().lower() == "train"
+    and (ROOT / r.get("image_path", "")).is_file()
+]
+test_rows = [
+    r for r in dataset_rows
+    if r.get("split", "").strip().lower() == "test"
+    and (ROOT / r.get("image_path", "")).is_file()
+]
 
 unknown_manifest = ROOT / "evaluation_samples" / "manifest.csv"
 unknown_rows = []
@@ -455,6 +501,21 @@ st.markdown(
 )
 
 if page == "Live Analysis":
+    if dataset_manifest_error:
+        st.error(f"Could not read dataset_manifest.csv: {dataset_manifest_error}")
+    if known_faces and len(known_faces) < len(PLAYER_INFO):
+        missing_players = [
+            PLAYER_INFO[player]["name"]
+            for player in PLAYER_INFO
+            if player not in known_faces
+        ]
+        st.warning(
+            "The gallery is partial. Recognition uses only identities with valid train images: "
+            + ", ".join(PLAYERS.get(player, player) for player in known_faces)
+            + ". Missing: "
+            + ", ".join(missing_players)
+            + "."
+        )
     sample_options: dict[str, Path] = {}
     for row in test_rows:
         full_path = ROOT / row.get("image_path", "")
@@ -601,6 +662,21 @@ if page == "Live Analysis":
             _build_3d_embedding_figure(known_faces, animate_drop=False),
             use_container_width=True,
         )
+    else:
+        st.warning(
+            "No valid player training images are available. Recognition is disabled; "
+            "CricketVision will not guess player identities."
+        )
+        st.markdown(
+            "To set up the gallery, add licensed, verified photos under `dataset/<player_id>/` "
+            "for the five IDs: `virat_kohli`, `rohit_sharma`, `ms_dhoni`, `jasprit_bumrah`, "
+            "and `hardik_pandya`. Add a `dataset_manifest.csv` row for each image with its "
+            "relative path, player ID, source URL, creator, license, download date, and split. "
+            "Provide at least one `train` and one `test` image per player; only train images "
+            "are used to create recognition embeddings. Run `python validate_dataset.py`, then "
+            "restart. The curated Commons downloader is optional; do not label unrelated or "
+            "unverified images as a player."
+        )
 
 elif page == "Live Webcam":
     st.subheader("Live Webcam Identification")
@@ -693,6 +769,15 @@ elif page == "Similarity Explorer":
 elif page == "Player Gallery":
     st.subheader("Registered Player Gallery (3D Tilt Cards)")
     st.caption("Move your mouse across any player card for 3D tilt and dynamic shadow.")
+    if not gallery:
+        st.info(
+            "No readable train-split reference images are available. Add or repair the dataset; "
+            "the Dataset Lab lists missing and invalid files."
+        )
+    if invalid_gallery_images:
+        st.warning("These train reference images were excluded from the gallery:")
+        for invalid_image in invalid_gallery_images:
+            st.caption(invalid_image)
     cards_html = []
     for pkey, (img_bytes, ref_count, display_name) in gallery.items():
         info = PLAYER_INFO.get(pkey, {})
@@ -746,6 +831,8 @@ elif page == "Player Gallery":
 
 elif page == "Dataset Lab":
     st.subheader("3D Embedding Space & Dataset Lab")
+    if dataset_manifest_error:
+        st.error(f"Could not read dataset_manifest.csv: {dataset_manifest_error}")
     if known_faces:
         st.plotly_chart(_build_3d_embedding_figure(known_faces), use_container_width=True)
     val = validate_dataset.validation_summary()
@@ -774,14 +861,25 @@ elif page == "Dataset Lab":
     if p_rows:
         p_cols = st.columns(len(p_rows))
         for col, row in zip(p_cols, p_rows):
-            img_p = ROOT / row["image_path"]
+            image_path = row.get("image_path", "").strip()
+            if not image_path:
+                col.error("Manifest row has no image path.")
+                continue
+            img_p = ROOT / image_path
             if img_p.is_file():
                 try:
                     q = validate_dataset.inspect_image_quality(img_p)
                     q_txt = f"{q['width']}×{q['height']} · {q['quality_note']}"
-                except ValueError:
-                    q_txt = "Unreadable"
-                col.image(str(img_p), caption=f"{row['split']} · {row['license']} · {q_txt}", use_column_width=True)
+                    col.image(
+                        str(img_p),
+                        caption=f"{row.get('split', 'unspecified')} · "
+                        f"{row.get('license', 'license missing')} · {q_txt}",
+                        use_column_width=True,
+                    )
+                except ValueError as error:
+                    col.error(f"{img_p.name}: {error}")
+            else:
+                col.error(f"{image_path}: file is missing.")
 
 elif page == "Evaluation & Conditions":
     st.subheader("Evaluation Metrics & Unknown Rejection")

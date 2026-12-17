@@ -4,11 +4,15 @@ import csv
 import html
 import json
 import re
+import tempfile
 import time
 from datetime import date
 from pathlib import Path
+from urllib.error import URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
+
+from PIL import Image, UnidentifiedImageError
 
 
 ROOT = Path(__file__).resolve().parent
@@ -53,15 +57,55 @@ def fetch_metadata(title: str) -> dict:
 
 def save_manifest(records: list[dict[str, str]]) -> None:
     """Write the current image provenance rows to the dataset manifest."""
-    with MANIFEST.open("w", encoding="utf-8", newline="") as file:
-        writer = csv.DictWriter(
-            file,
-            fieldnames=[
-                "image_path", "player", "source_url", "creator", "license", "download_date", "split"
-            ],
-        )
-        writer.writeheader()
-        writer.writerows(records)
+    temporary_path = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", newline="", dir=MANIFEST.parent, delete=False
+        ) as temporary_file:
+            temporary_path = Path(temporary_file.name)
+            writer = csv.DictWriter(
+                temporary_file,
+                fieldnames=[
+                    "image_path", "player", "source_url", "creator", "license", "download_date", "split"
+                ],
+            )
+            writer.writeheader()
+            writer.writerows(records)
+        temporary_path.replace(MANIFEST)
+    finally:
+        if temporary_path is not None:
+            temporary_path.unlink(missing_ok=True)
+
+
+def _is_readable_image(path: Path) -> bool:
+    try:
+        with Image.open(path) as image:
+            image.verify()
+        return True
+    except (OSError, UnidentifiedImageError):
+        return False
+
+
+def _download_image(url: str, destination: Path) -> None:
+    """Download and verify an image before atomically replacing its destination."""
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    request = Request(url, headers={
+        "User-Agent": USER_AGENT,
+        "Accept": "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8",
+    })
+    with tempfile.NamedTemporaryFile(
+        dir=destination.parent, suffix=destination.suffix, delete=False
+    ) as temporary_file:
+        temporary_path = Path(temporary_file.name)
+    try:
+        with urlopen(request, timeout=60) as response, temporary_path.open("wb") as output:
+            while chunk := response.read(1024 * 1024):
+                output.write(chunk)
+        if not _is_readable_image(temporary_path):
+            raise ValueError(f"Downloaded file is not a readable image: {destination.name}")
+        temporary_path.replace(destination)
+    finally:
+        temporary_path.unlink(missing_ok=True)
 
 
 def main() -> None:
@@ -77,10 +121,10 @@ def main() -> None:
              if record.get("image_path") == relative_path),
             None,
         )
-        if output.is_file() and record_index is not None:
+        if output.is_file() and record_index is not None and _is_readable_image(output):
             print(f"Already recorded: {relative_path}")
             continue
-        if output.is_file():
+        if output.is_file() and record_index is None:
             raise FileExistsError(
                 f"{relative_path} exists but is not recorded in {MANIFEST.name}; "
                 "add and verify its provenance before replacing it."
@@ -88,13 +132,11 @@ def main() -> None:
 
         metadata = fetch_metadata(title)
         output.parent.mkdir(parents=True, exist_ok=True)
-        request = Request(metadata["url"], headers={"User-Agent": USER_AGENT, "Accept": "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8"})
         for attempt in range(6):
             try:
-                with urlopen(request, timeout=60) as response:
-                    output.write_bytes(response.read())
+                _download_image(metadata["url"], output)
                 break
-            except Exception:
+            except (URLError, TimeoutError, OSError):
                 if attempt == 5:
                     raise
                 time.sleep(20 * (attempt + 1))
